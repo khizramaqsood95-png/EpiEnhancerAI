@@ -1,5 +1,5 @@
 # EpiEnhancerAI
-EpiEnhancerAI enables enhancer annotation across mammalian cell types and species and identifies H3K18ac as a key epigenetic marker
+Explainable Artificial Intelligence identifies H3K18ac as an important histone modification for mammalian enhancers
 
 
 Contact: K.maqsood@qmul.ac.uk
