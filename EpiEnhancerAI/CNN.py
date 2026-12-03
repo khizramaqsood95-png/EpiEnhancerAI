@@ -6,7 +6,7 @@ import torch.optim as optim
 from torch.utils.data import DataLoader, TensorDataset
 import matplotlib.pyplot as plt
 import torch.nn.functional as F
-from sklearn.metrics import roc_curve, roc_auc_score, accuracy_score, classification_report,precision_recall_curve
+from sklearn.metrics import roc_curve, roc_auc_score, accuracy_score, classification_report,precision_recall_curve, confusion_matrix, average_precision_score, auc
 from sklearn.model_selection import train_test_split,ParameterGrid
 import sys,os
 from pathlib import Path
@@ -53,8 +53,15 @@ class DeepSTARR(nn.Module):
         x = self.conv_layers(x)
         x = x.view(x.size(0), -1)  # Flatten the tensor
         x = self.fc_layers(x)
+        # NOTE: this already applies the sigmoid, so the model's output is a
+        # probability in [0, 1]. Do NOT apply torch.sigmoid() again anywhere
+        # downstream (compute_auc, evaluation loop, etc.) -- doing so was the
+        # bug that compressed every reported probability into ~[0.5, 0.73].
         return torch.sigmoid(x)
 
+seqnames = []
+start = []
+end =[]
 if str(Training) == 'True':
     train_file = sys.argv[1]
     test_file = sys.argv[2]
@@ -152,7 +159,10 @@ if str(Training) == 'True':
 
         with torch.no_grad():
             for x, y in loader:
-                out = torch.sigmoid(model(x))
+                # model(x) already returns a sigmoid-activated probability
+                # (see DeepSTARR.forward). Applying torch.sigmoid() again here
+                # was the double-sigmoid bug -- removed.
+                out = model(x)
                 probs.extend(out.cpu().numpy())
                 labels.extend(y.cpu().numpy())
 
@@ -294,7 +304,6 @@ if str(Training) == 'True':
 
         print(f'Epoch {epoch + 1}/{n_epochs}.. Train loss: {train_loss:.4f}.. Test loss: {test_loss:.4f}')
     
-
     # Save the model
     torch.save({
         'model_state_dict': best_model.state_dict(),
@@ -302,8 +311,8 @@ if str(Training) == 'True':
         'train_losses': train_losses,
         'test_losses': test_losses,
         'best_params': best_params
-    }, 'cnn_model.pth')
-    print("CNN model saved successfully!")
+    }, output_dir / 'cnn_model.pth')
+    print(f"CNN model saved successfully to {output_dir / 'cnn_model.pth'}!")
 
 
 # Evaluate the model
@@ -314,7 +323,12 @@ y_prob = []
 with torch.no_grad():
     for inputs, labels in test_loader:
         outputs = best_model(inputs).squeeze()
-        probabilities = torch.sigmoid(outputs)
+        # outputs is already a sigmoid-activated probability in [0, 1]
+        # (DeepSTARR.forward applies sigmoid internally). Re-applying
+        # torch.sigmoid() here was the double-sigmoid bug that compressed
+        # every reported probability into roughly [0.5, 0.73] regardless
+        # of the model's real confidence -- removed.
+        probabilities = outputs
         y_true.extend(labels.cpu().numpy())
         y_prob.extend(probabilities.cpu().numpy())
 
@@ -322,6 +336,9 @@ y_true = np.array(y_true)
 y_prob = np.array(y_prob)
 print("Done evaluation")
 pred_data = pd.DataFrame({
+            'seqnames':seqnames,
+            'start':start,
+            'end':end,
             'Actual': y_true,
             'Probabilities': y_prob
 })
@@ -375,7 +392,8 @@ results = pd.DataFrame({
         "Threshold_precision": [best_thresh_PR],
         "Average_ROC_precision": [avg_thresh],
 })
-results.to_csv("CNN_data_prediction_threshold.csv", index=False)
+results_csv_path = output_dir / "CNN_data_prediction_threshold.csv"
+results.to_csv(results_csv_path, index=False)
 
 # Plot the ROC curve for the test data
 fpr_test, tpr_test, thresholds_test = roc_curve(y_true, y_prob)
@@ -413,3 +431,52 @@ report_df = pd.DataFrame(report_optimal).transpose()
 report_csv_path = output_dir / "CNN_classification_report_optimal.csv"
 report_df.to_csv(report_csv_path)
 
+# -----------------------------------------------------
+# Confusion Matrix (at the optimal threshold)
+# -----------------------------------------------------
+cm = confusion_matrix(y_true, y_pred_optimal)
+cm_df = pd.DataFrame(
+    cm,
+    index=[f'Actual_{c}' for c in ['0', '1']],
+    columns=[f'Predicted_{c}' for c in ['0', '1']]
+)
+print("Confusion Matrix (optimal threshold):")
+print(cm_df)
+
+cm_csv_path = output_dir / "CNN_confusion_matrix_optimal.csv"
+cm_df.to_csv(cm_csv_path)
+print(f"Confusion matrix saved to {cm_csv_path}")
+
+# -----------------------------------------------------
+# AUCPR (Area Under the Precision-Recall Curve)
+# -----------------------------------------------------
+# precision, recall, pr_thresholds were already computed above via
+# precision_recall_curve(y_true, y_score); reuse them here rather than
+# recomputing. average_precision_score gives the standard AUCPR metric
+# (equivalent to the area under the PR curve, weighted appropriately
+# for the class imbalance) and auc(recall, precision) is provided as a
+# cross-check using simple trapezoidal integration.
+aucpr_avg_precision = average_precision_score(y_true, y_score)
+aucpr_trapz = auc(recall, precision)
+
+print(f'AUCPR (average_precision_score): {aucpr_avg_precision:.4f}')
+print(f'AUCPR (trapezoidal, auc(recall, precision)): {aucpr_trapz:.4f}')
+
+aucpr_results = pd.DataFrame({
+    "AUCPR_average_precision_score": [aucpr_avg_precision],
+    "AUCPR_trapezoidal": [aucpr_trapz],
+})
+aucpr_csv_path = output_dir / "CNN_data_prediction_AUCPR.csv"
+aucpr_results.to_csv(aucpr_csv_path, index=False)
+print(f"AUCPR saved to {aucpr_csv_path}")
+
+# Also save the full precision-recall curve (useful for plotting PR curves
+# later, e.g. to overlay CNN/LR/XGBoost PR curves the way you did for ROC)
+pr_curve_df = pd.DataFrame({
+    "Precision": precision,
+    "Recall": recall,
+    "Thresholds": np.append(pr_thresholds, np.nan)  # thresholds has one fewer entry than precision/recall
+})
+pr_curve_csv_path = output_dir / "CNN_data_pr_curve.csv"
+pr_curve_df.to_csv(pr_curve_csv_path, index=False)
+print(f"Precision-recall curve saved to {pr_curve_csv_path}")
