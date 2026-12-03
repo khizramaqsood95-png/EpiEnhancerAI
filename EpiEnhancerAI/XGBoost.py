@@ -97,8 +97,8 @@ if str(Training) == 'True':
     best_xgb_model = random_search.best_estimator_
     #print(f"Best parameters found: {random_search.best_params_}")
     # Save the best model
-    dump(best_xgb_model, 'xgboost_model.joblib')
-    print("Best XGBoost model saved successfully!")
+    dump(best_xgb_model, output_dir / 'xgboost_model.joblib')
+    print(f"Best XGBoost model saved successfully to {output_dir / 'xgboost_model.joblib'}!")
 
 
     # -----------------------------------------------------
@@ -201,7 +201,9 @@ def save_roc_curve_data_with_predictions(model, X, y,original_data, filename, th
         "Threshold_precision": [best_thresh_PR],
         "Average_ROC_precision": [avg_thresh],
     })
-    results.to_csv("XGBoost_data_prediction_threshold.csv", index=False)
+    
+    results_csv_path = output_dir / "XGBoost_data_prediction_threshold.csv"
+    results.to_csv(results_csv_path, index=False)
 
     return thresholds
 
@@ -223,7 +225,8 @@ plt.xlabel('False Positive Rate')
 plt.ylabel('True Positive Rate')
 plt.title('Receiver Operating Characteristic (ROC) Curve - Test Data')
 plt.legend(loc='lower right')
-plt.savefig("Xgboost_ROC.png")
+roc_plot_path = output_dir / "Xgboost_ROC.png"
+plt.savefig(roc_plot_path)
 
 # Find the optimal threshold using Youden's J statistic
 youden_index = tpr_test - fpr_test
@@ -247,4 +250,36 @@ report_csv_path = output_dir / "XGBoost_classification_report_optimal.csv"
 report_df.to_csv(report_csv_path)
 
 
+# -----------------------------------------------------
+# AUCPR (Area Under the Precision-Recall Curve)
+# -----------------------------------------------------
+# Calculate both Average Precision and trapezoidal PR-AUC on the test set.
+from sklearn.metrics import average_precision_score, auc
 
+precision_test, recall_test, pr_thresholds_test = precision_recall_curve(
+    y_test, y_prob_test
+)
+aucpr_average_precision = average_precision_score(y_test, y_prob_test)
+aucpr_trapezoidal = auc(recall_test, precision_test)
+
+print(f"AUCPR (Average Precision): {aucpr_average_precision:.4f}")
+print(f"AUCPR (trapezoidal PR-AUC): {aucpr_trapezoidal:.4f}")
+
+aucpr_results = pd.DataFrame({
+    "AUCPR_average_precision_score": [aucpr_average_precision],
+    "AUCPR_trapezoidal": [aucpr_trapezoidal],
+})
+aucpr_csv_path = output_dir / "XGBoost_data_prediction_AUCPR.csv"
+aucpr_results.to_csv(aucpr_csv_path, index=False)
+print(f"AUCPR results saved to {aucpr_csv_path}")
+
+# Save precision-recall curve coordinates for later plotting/comparison.
+# sklearn returns one fewer threshold than precision/recall values.
+pr_curve_df = pd.DataFrame({
+    "Precision": precision_test,
+    "Recall": recall_test,
+    "Threshold": np.append(pr_thresholds_test, np.nan),
+})
+pr_curve_csv_path = output_dir / "XGBoost_data_pr_curve.csv"
+pr_curve_df.to_csv(pr_curve_csv_path, index=False)
+print(f"Precision-recall curve saved to {pr_curve_csv_path}")

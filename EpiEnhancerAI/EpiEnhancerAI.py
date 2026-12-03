@@ -323,9 +323,9 @@ def build_genome_tiled(
         na_df = genome_df.copy()
         if input_col_names:
             na_df[input_col_names] = na_df[input_col_names].apply(zero_to_na)
-        na_df.to_csv(output_path / "FeatureMatrix_quantile_{quantile_lower}_{quantile_upper}_tiled_NA.csv", index=False, na_rep="NA")
+        na_df.to_csv(output_path / f"FeatureMatrix_quantile_{quantile_lower}_{quantile_upper}_tiled_NA.csv", index=False, na_rep="NA")
         print("\nData has been saved in quantile file!")
-        filename = output_path / "FeatureMatrix_quantile_{quantile_lower}_{quantile_upper}_tiled_NA.csv"
+        filename = output_path / f"FeatureMatrix_quantile_{quantile_lower}_{quantile_upper}_tiled_NA.csv"
 
     else:
         genome_df.to_csv(output_path / "FeatureMatrix_tiled.csv", index=False, na_rep="NA")
@@ -375,22 +375,24 @@ def build_stratified_samples(
         n_available = len(chrom_bins)
         if n_take <= 0 or n_available == 0:
             return None, None, None, None
-        if n_take > n_available:
-            raise ValueError(
-                f"Requested {n_take} bins from {chrom} but only {n_available} "
-                f"are available."
+
+        # Need n_take for "chosen" AND n_take for "holdout" => 2*n_take total.
+        # If chrom doesn't have enough bins, shrink n_take (instead of crashing)
+        # so chosen/holdout stay equal-sized and use as much of the chrom as possible.
+        max_take = n_available // 2
+        if n_take > max_take:
+            print(
+                f"[WARN] {chrom}: requested {n_take} per split but only "
+                f"{n_available} bins available (need 2x). Reducing to {max_take}."
             )
+            n_take = max_take
+        if n_take <= 0:
+            return None, None, None, None
 
         chosen_idx = rng.choice(chrom_bins.index.to_numpy(), size=n_take, replace=False)
         chosen = chrom_bins.loc[chosen_idx]
 
         remaining = chrom_bins.drop(index=chosen_idx)
-        n_remaining_available = len(remaining)
-        if n_take > n_remaining_available:
-            raise ValueError(
-                f"Not enough remaining {chrom} bins to build a same-sized "
-                f"holdout set ({n_take} requested, {n_remaining_available} left)."
-            )
         holdout_idx = rng.choice(remaining.index.to_numpy(), size=n_take, replace=False)
         holdout = remaining.loc[holdout_idx]
 
@@ -427,7 +429,7 @@ def build_stratified_samples(
     # Save all three files
     H9_input_500k.to_csv(output_path / "FeatureMatrix_input_500k.csv", index=False, na_rep="NA")     # Train file
     H9_holdout_500k.to_csv(output_path / "FeatureMatrix_holdout_500k.csv", index=False, na_rep="NA")  # Test file
-    H9_unseen_500k.to_csv(output_path / "FeatureMatrix_unseen_500k.csv", index=False, na_rep="NA")    # unseen genome file
+    H9_unseen_500k.to_csv(output_path / "FeatureMatrix_unseen.csv", index=False, na_rep="NA")    # unseen genome file
 
     print(f"Input set:        {len(H9_input_500k)} rows")
     print(f"Holdout set:      {len(H9_holdout_500k)} rows")
@@ -746,6 +748,7 @@ def build_glist(
     tiled_csv_path = Path(tiled_csv_path)
     output_path = Path(output_path)
     output_path.mkdir(parents=True, exist_ok=True)
+    
 
     df = pd.read_csv(tiled_csv_path)
     df.columns = [c.lower() if c.lower() in ("start", "end") else c for c in df.columns]
@@ -882,7 +885,7 @@ def assemble_enhancers(
 ):
     output_path = Path(output_path)
     output_path.mkdir(parents=True, exist_ok=True)
-
+    
     glist = read_glist(glist_path)
 
     no_check = [g for g in glist if len(g) == 1]
@@ -914,7 +917,7 @@ def assemble_enhancers(
     final_df = pd.concat([no_check_df, grown_df], ignore_index=True)
 
     print("writing files")
-    final_df.to_csv(output_path / f"{output_name}_{max_gap}bp.tsv", sep="\t", index=False, na_rep="NA")
+    final_df.to_csv(output_path / f"{output_name}_{threshold}_{max_gap}bp.tsv", sep="\t", index=False, na_rep="NA")
 
     return final_df
 
@@ -1030,7 +1033,7 @@ def build_parser():
 
     # ---- assembly ----
     asm = subparsers.add_parser(
-        "assembly",
+        "enhancer_merging",
         help="Build enhancer domain lists and assemble merged enhancer regions from a tiled annotation CSV.",
     )
     asm.add_argument(
@@ -1067,6 +1070,7 @@ def main():
     elif args.step == "model_prediction":
         run_model_prediction(args)
     elif args.step == "enhancer_merging":
+        
         run_assembly(args)
 
 

@@ -227,7 +227,11 @@ if str(Training) == "True":
         "Threshold_precision": [best_thresh_PR],
         "Average_ROC_precision": [avg_thresh],
     })
-    results.to_csv("Fuzzy_data_prediction_threshold.csv", index=False)
+    
+    results_csv_path = output_dir / "Fuzzy_data_prediction_threshold.csv"
+    results.to_csv(results_csv_path, index=False)
+
+    
 
 
 

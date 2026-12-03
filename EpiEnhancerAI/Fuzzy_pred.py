@@ -155,7 +155,7 @@ if str(Training) == "False":
     results_df = pd.concat([results_df, proba_df], axis=1)
 
     # Save to CSV
-    path = output_dir / 'Type2_FLS_Predictions.csv'
+    path = output_dir / 'Type2_FLS_unseen_data_Predictions.csv'
     results_df.to_csv(path, index=False)
     print('Predictions saved successfully!')
 
@@ -173,7 +173,7 @@ if str(Training) == "False":
     report_df = pd.DataFrame(report_optimal).transpose()
 
     # Save to CSV inside output_dir
-    report_csv_path = output_dir / "Fuzzy_classification_report_optimal.csv"
+    report_csv_path = output_dir / "Fuzzy_unseen_data_classification_report_optimal.csv"
     report_df.to_csv(report_csv_path)
 
     y_true = y_test
@@ -205,7 +205,7 @@ if str(Training) == "False":
         "Threshold_precision": [best_thresh_PR],
         "Average_ROC_precision": [avg_thresh],
     })
-    results.to_csv("Fuzzy_data_prediction_threshold.csv", index=False)
-
+    results_csv_path = output_dir / "Fuzzy_unseen_data_prediction_threshold.csv"
+    results.to_csv(results_csv_path, index=False)
     
 
