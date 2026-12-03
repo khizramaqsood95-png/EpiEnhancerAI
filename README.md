@@ -1,5 +1,5 @@
 # EpiEnhancerAI
-Explainable AI identifies H3K18ac as a new marker of active enhancers
+EpiEnhancerAI enables enhancer annotation across mammalian cell types and species and identifies H3K18ac as a key epigenetic marker
 
 
 Contact: K.maqsood@qmul.ac.uk
